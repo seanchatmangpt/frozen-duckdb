@@ -77,6 +77,11 @@ hashlink = "0.10"
 rust_decimal = "1.14"
 strum = { version = "0.27", features = ["derive"] }
 
+# FNOX-SJ-ARRW-2: avec-arrow C Data Interface substrate. OPERATOR GATE: dependency
+# form (git rev vs path). Git rev below is the order's avec base SHA; a path form
+# would be: avec-arrow = { path = "/Users/sac/avec/crates/avec-arrow" }
+avec-arrow = { path = "/Users/sac/.cargo/git/checkouts/avec-e65d6b6a749ee8f4/67c0ec1/crates/avec-arrow" } # 20248e4 lacks chase_lev.rs; local path (air-gapped)
+
 # Use our FFI crate instead of duckdb-rs
 frozen-duckdb-sys = { path = "../frozen-duckdb-sys", version = "2.0.4" }
 

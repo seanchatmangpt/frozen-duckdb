@@ -122,6 +122,8 @@ mod error;
 mod appender;
 mod appender_params;
 mod arrow_batch;
+/// FNOX-SJ-ARRW-2: DuckDB RecordBatch to avec-arrow (C Data Interface) bridge.
+pub mod arrow_avec;
 mod cache;
 mod column;
 mod config;

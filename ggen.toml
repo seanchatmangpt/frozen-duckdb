@@ -16,19 +16,19 @@ license = "MIT"
 [ontology]
 source = "schema/domain.ttl"
 imports = [
-  "/Users/sac/ggen-marketplace/packs/dry-run-publish-pack/ontology.ttl",
+  "../ggen-marketplace/packs/dry-run-publish-pack/ontology.ttl",
   "schema/reconciliation-vocab.ttl",
-  "/Users/sac/ggen-marketplace/packs/repo-as-found-pack/ontology.ttl",
-  "/Users/sac/ggen-marketplace/packs/repo-load-path-pack/ontology.ttl",
-  "/Users/sac/ggen-marketplace/packs/repo-intervention-pack/ontology.ttl",
-  "/Users/sac/ggen-marketplace/packs/temporary-works-pack/ontology.ttl",
-  "/Users/sac/ggen-marketplace/packs/mermaid-pack/ontology.ttl",
-  "/Users/sac/ggen-marketplace/packs/receipt-provenance-unification-pack/ontology.ttl",
-  "/Users/sac/ggen-marketplace/packs/castle-changelog-release-pack/ontology.ttl",
+  "../ggen-marketplace/packs/repo-as-found-pack/ontology.ttl",
+  "../ggen-marketplace/packs/repo-load-path-pack/ontology.ttl",
+  "../ggen-marketplace/packs/repo-intervention-pack/ontology.ttl",
+  "../ggen-marketplace/packs/temporary-works-pack/ontology.ttl",
+  "../ggen-marketplace/packs/mermaid-pack/ontology.ttl",
+  "../ggen-marketplace/packs/receipt-provenance-unification-pack/ontology.ttl",
+  "../ggen-marketplace/packs/castle-changelog-release-pack/ontology.ttl",
   "schema/changelog.ttl",
   "schema/verify.ttl",
-  "/Users/sac/ggen-marketplace/packs/ggen-verify-pack/ontology.ttl",
-  "/Users/sac/ggen-marketplace/packs/evidence-standing-pack/ontology.ttl",
+  "../ggen-marketplace/packs/ggen-verify-pack/ontology.ttl",
+  "../ggen-marketplace/packs/evidence-standing-pack/ontology.ttl",
 ]
 standard_only = true
 
@@ -533,42 +533,42 @@ mode = "Overwrite"
 [[packs]]
 name = "repo-reconciliation-pack"
 version = "26.7.20"
-path = "/Users/sac/ggen-marketplace/packs/repo-reconciliation-pack"
+path = "../ggen-marketplace/packs/repo-reconciliation-pack"
 
 [[packs]]
 name = "repo-as-found-pack"
 version = "26.7.20"
-path = "/Users/sac/ggen-marketplace/packs/repo-as-found-pack"
+path = "../ggen-marketplace/packs/repo-as-found-pack"
 
 [[packs]]
 name = "repo-load-path-pack"
 version = "26.7.20"
-path = "/Users/sac/ggen-marketplace/packs/repo-load-path-pack"
+path = "../ggen-marketplace/packs/repo-load-path-pack"
 
 [[packs]]
 name = "repo-intervention-pack"
 version = "26.7.20"
-path = "/Users/sac/ggen-marketplace/packs/repo-intervention-pack"
+path = "../ggen-marketplace/packs/repo-intervention-pack"
 
 [[packs]]
 name = "temporary-works-pack"
 version = "26.7.20"
-path = "/Users/sac/ggen-marketplace/packs/temporary-works-pack"
+path = "../ggen-marketplace/packs/temporary-works-pack"
 
 [[packs]]
 name = "mermaid-pack"
 version = "26.7.20"
-path = "/Users/sac/ggen-marketplace/packs/mermaid-pack"
+path = "../ggen-marketplace/packs/mermaid-pack"
 
 [[packs]]
 name = "receipt-provenance-unification-pack"
 version = "0.1.0"
-path = "/Users/sac/ggen-marketplace/packs/receipt-provenance-unification-pack"
+path = "../ggen-marketplace/packs/receipt-provenance-unification-pack"
 
 [[packs]]
 name = "castle-changelog-release-pack"
 version = "0.1.0"
-path = "/Users/sac/ggen-marketplace/packs/castle-changelog-release-pack"
+path = "../ggen-marketplace/packs/castle-changelog-release-pack"
 
 [sync]
 enabled = true
