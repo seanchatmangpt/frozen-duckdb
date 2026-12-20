@@ -1,0 +1,258 @@
+{
+  "repo": "frozen-duckdb",
+  "path": "/Users/sac/frozen-duckdb",
+  "head": "56fe4015f71ce75f61d7c264a1aff047f99a638b",
+  "standing": "BUILD_BROKEN",
+  "stack": {
+    "primary_language": "Rust",
+    "rust_version": "1.88+",
+    "edition": "2021",
+    "crate_version": "2.0.4",
+    "license": "MIT",
+    "upstream_engine": "DuckDB v2.0.0 LTS",
+    "upstream_source_pin": "d54cbbe3df17e8e5ce68312f483b4155836112aa",
+    "workspace_members": [
+      "crates/frozen-duckdb",
+      "crates/frozen-duckdb-sys",
+      "crates/frozen-duckdb-builder",
+      "test-validation"
+    ],
+    "key_dependencies": [
+      "arrow 56 (ffi, prettyprint)",
+      "avec-arrow (local path checkout)",
+      "bindgen 0.69",
+      "reqwest 0.11 (blocking)",
+      "clap 4",
+      "chrono 0.4",
+      "rust_decimal 1.14"
+    ],
+    "optional_features": [
+      "serde_json",
+      "chrono",
+      "vtab",
+      "vtab-arrow",
+      "vscalar"
+    ],
+    "host_static_extensions": [
+      "parquet",
+      "json",
+      "icu",
+      "httpfs",
+      "tpch",
+      "tpcds",
+      "fts",
+      "inet",
+      "sqlsmith"
+    ],
+    "targets": [
+      "macOS arm64/x86_64 (.dylib, local compile fallback today)",
+      "Linux arm64/x86_64 (.so, glibc >= 2.38, local compile fallback today)",
+      "Windows (local compile fallback only)",
+      "wasm32-wasip1 (static libduckdb.a, core-only, v2.0.0 rebuild deferred)"
+    ]
+  },
+  "signals": [
+    {
+      "id": "SIG-01",
+      "name": "C-ABI Export Fence (KD-01)",
+      "category": "abi-surface-control",
+      "standing": "PARTIAL_ALIVE",
+      "mechanism": "On macOS, fence_exports_for replays CMake's src/CMakeFiles/duckdb.dir/link.txt with -Wl,-exported_symbols_list computed as the intersection of the committed 1,177-symbol _duckdb_* allowlist and symbols defined in link inputs, ad-hoc codesigns the output, and runs a post-relink nm -gU census before atomic copy into cache.",
+      "refusal_signal": "Refuses to persist the relinked dylib when post-relink census finds C++-mangled (__Z*) exports > 0; scripts/doctor/checks/bin_audit.sh exits 1 on mangled exports or stripped size > 57671680 bytes (55.0 MiB).",
+      "observed_evidence": "docs/sjira/v2.0.4/RECEIPT.md records 1,176 _duckdb_* T exports and 0 C++-mangled exports on the freshly staged v2.0.4 macOS arm64 dylib (63,171,360 B), down from 27,682 C++-mangled exports in the unfenced upstream dev dylib.",
+      "evidence_paths": [
+        "crates/frozen-duckdb-builder/src/lib.rs",
+        "crates/frozen-duckdb-builder/export_fence/exports.list",
+        "crates/frozen-duckdb-builder/export_fence/README.md",
+        "scripts/doctor/checks/bin_audit.sh",
+        "scripts/doctor/export_fence.sh",
+        "docs/sjira/v2.0.0/receipts/X1r-kd01-fence.md",
+        "docs/sjira/v2.0.4/RECEIPT.md"
+      ],
+      "limit": "macOS Mach-O only. Linux ELF has no Mach-O export trie and returns a typed skip in fence_exports_for."
+    },
+    {
+      "id": "SIG-02",
+      "name": "Cache Poison-State Refusal & Atomic Staging",
+      "category": "supply-chain-cache-integrity",
+      "standing": "PARTIAL_ALIVE",
+      "mechanism": "accept_cached_entry checks byte-exact ENGINE_VERSION marker bytes on a regular file (symlink_metadata rejects symlinks/directories), verifies the .size sidecar matches actual binary length, and validates platform magic/arch/size floor via verify_library_slice_for. Writes use temp-sibling atomic rename under a PID-liveness BuildLock (.build-lock).",
+      "refusal_signal": "Emits literal stderr 'POISON_STATE_REFUSED: <cache path> (<invariant>)' (invariants: foreign-marker, missing-marker, symlinked-marker, truncated-dylib, slice-magic-or-floor) and exits with code 1 via poison_state_refuse instead of silently restaging; truncated-dylib also deletes the untrusted binary and sidecar.",
+      "observed_evidence": "crates/frozen-duckdb-builder/tests/poison_state_exit.rs spawns child processes running real ensure_binary against four seeded poison caches and asserts exit code 1 plus literal typed stderr.",
+      "evidence_paths": [
+        "crates/frozen-duckdb-builder/src/lib.rs",
+        "crates/frozen-duckdb-builder/tests/poison_state_exit.rs",
+        "docs/sjira/v2.0.0/receipts/ADV9-rpath.md"
+      ],
+      "limit": "Downgraded from unbacked ALIVE: no observed green exact-head CI exists at 56fe4015 (ALIVE requires exact-head CI); docs/sjira/v2.0.4/RECEIPT.md:106 binds ee7bef1; workspace compile/test is BLOCKED (cargo test --test query_receipt --no-run --locked --offline exited 101 on missing local avec-arrow path at crates/frozen-duckdb/Cargo.toml:83). Does not cryptographically verify local user-writable cache contents against a remote signature; on Linux without readelf or patchelf, DT_SONAME stamping is skipped with a warning and LD_LIBRARY_PATH is required."
+    },
+    {
+      "id": "SIG-03",
+      "name": "Two-Phase Optimistic Precondition Guard",
+      "category": "mutation-guard",
+      "standing": "PARTIAL_ALIVE",
+      "mechanism": "PreconditionGuard::analyze computes an inline FIPS 180-4 SHA-256 digest over a canonical ORDER BY ALL rendering of a table. execute_if_unchanged and execute_two_phase (reading leading /* PRECONDITION:<hex> */ comments from mutation SQL) re-hash before running DML.",
+      "refusal_signal": "Returns PreconditionError::Stale formatted as 'STALE_PRECONDITION_REFUSED: expected <hash4>, got <hash4>' before executing the mutation; rejects table names containing characters outside [A-Za-z0-9_].",
+      "observed_evidence": "crates/frozen-duckdb/tests/precondition_guard.rs exercises out-of-band drift refusal, clean execution post-hash match, two-phase embedded comment abort/apply, restore byte-exactness, and FIPS 180-4 known-answer vectors.",
+      "evidence_paths": [
+        "crates/frozen-duckdb/src/duckdb/precondition.rs",
+        "crates/frozen-duckdb/tests/precondition_guard.rs"
+      ],
+      "limit": "Downgraded from unbacked ALIVE: no observed green exact-head CI exists at 56fe4015 (ALIVE requires exact-head CI); docs/sjira/v2.0.4/RECEIPT.md:106 binds ee7bef1; cargo test --test query_receipt --no-run --locked --offline exited 101 (BLOCKED on missing local avec-arrow path at crates/frozen-duckdb/Cargo.toml:83). Check-then-execute scans the full table and is not wrapped in an atomic cross-connection lock by the guard itself; identifier validation restricts table names to ASCII alphanumeric plus underscore."
+    },
+    {
+      "id": "SIG-04",
+      "name": "Detached BLAKE3 Query-Receipt Manifest & Tamper Court",
+      "category": "audit-integrity",
+      "standing": "PARTIAL_ALIVE",
+      "mechanism": "Length-prefixed preimage framing (sql_text || input_hash || output_row_count || output_first_vector_bytes) hashed via b3sum CLI into fdv.query-receipt/v1 JSON files and MANIFEST.b3. Verification recomputes every manifested digest from disk and rejects unmanifested extras.",
+      "refusal_signal": "verify_manifest errors with 'TAMPER' on b3 mismatch, missing receipt, or unmanifested extra file; value_audit_tamper_court.sh fails if any of its 4 mutation cases (edited figure, deleted file, swapped contents, extra file) exits 0.",
+      "observed_evidence": "Both crates/frozen-duckdb/tests/query_receipt.rs and tests/adversarial/value_audit_tamper_court.sh enforce mint-verify-tamper-restore cycles against real bytes on disk.",
+      "evidence_paths": [
+        "crates/frozen-duckdb/tests/query_receipt.rs",
+        "tests/adversarial/value_audit_tamper_court.sh"
+      ],
+      "limit": "Implemented in test/court harnesses calling the external b3sum CLI rather than as a shipped library API; query_receipt.rs captures only the first result row vector, not full result streams."
+    },
+    {
+      "id": "SIG-05",
+      "name": "Monotonic Ingress Gate & Forensic LAG Sweep",
+      "category": "ingest-constraint",
+      "standing": "PARTIAL_ALIVE",
+      "mechanism": "Enforces a row-local DuckDB CHECK (prev_ts IS NULL OR ts >= prev_ts - 5000) constraint (5 ms tolerance in epoch microseconds) on staging_frames at INSERT time, paired with an independent LAG(ts) OVER (ORDER BY seq) forensic sweep and a shim control that forges prev_ts to prove the CHECK gate is load-bearing.",
+      "refusal_signal": "DuckDB rejects frames with skew > 5,000 us with a CHECK-constraint error while leaving staged row count and MAX(ts) unchanged.",
+      "observed_evidence": "crates/frozen-duckdb/tests/monotonic_ingress.rs tests accepted in-order frames, -5ms boundary pass, -6ms rejection, post-refusal recovery, forensic agreement, and the forged-prev_ts shim flip.",
+      "evidence_paths": [
+        "crates/frozen-duckdb/tests/monotonic_ingress.rs"
+      ],
+      "limit": "DuckDB CHECK constraints are row-local and triggers are unavailable, so a direct SQL INSERT supplying a forged prev_ts bypasses the insert-time gate; forensic_lag_sweep detects that only post-hoc."
+    },
+    {
+      "id": "SIG-06",
+      "name": "Memory-Ceiling Graceful Abort & Cgroup Enforcement Court",
+      "category": "resource-boundary",
+      "standing": "PARTIAL_ALIVE",
+      "mechanism": "In-process test caps DuckDB at memory_limit=256MB with spill fenced (temp_directory='') on a 2 GiB nominal CTAS. Container court runs a 1M-frame workload under Docker --memory and --memory-swap kernel cgroup limits.",
+      "refusal_signal": "Returns typed DuckDB 'Out of Memory' error without panicking while keeping the connection usable; container negative control at 32 MB exits 137 (OOM_KILLED) with kernel OOM counter incremented.",
+      "observed_evidence": "crates/frozen-duckdb/tests/oom_graceful_abort.rs checks survival queries post-OOM; docs/sjira/v2.0.0/receipts/KDC-09-linux-witness.md records 128 MB exit 0 and 32 MB exit 137 in a Colima Linux VM.",
+      "evidence_paths": [
+        "crates/frozen-duckdb/tests/oom_graceful_abort.rs",
+        "scripts/doctor/docker_low_ram_runner.sh",
+        "docs/sjira/v2.0.0/receipts/KDC-09-linux-witness.md"
+      ],
+      "limit": "The 4 GB completion-side leg is #[ignore]d for CI memory cost; the Docker cgroup witness ran inside a virtualized Colima VM rather than bare metal; DuckDB exposes no allocator stats, leaving KD-08 leak detection on an RSS-deceleration proxy."
+    },
+    {
+      "id": "SIG-07",
+      "name": "Crash-Chaos WAL Recovery Court (GATE-V-02)",
+      "category": "durability-recovery",
+      "standing": "PARTIAL_ALIVE",
+      "mechanism": "Sends SIGKILL (kill -9) during an open write transaction and verifies the remounted database replays WAL to either the last-committed or in-flight sentinel count with a matching closed-form checksum. Includes a non-vacuity shim replacing kill -9 with kill -0.",
+      "refusal_signal": "Court exits nonzero (VACUOUS GATE) if the shim survivor is not detected or if the remounted checksum matches neither legal committed boundary.",
+      "observed_evidence": "scripts/courts/crash_chaos_native.sh and scripts/doctor/02_storage_wal.sh define the crash-replay and WAL storage courts alongside crates/frozen-duckdb/tests/doctor_storage_tests.rs.",
+      "evidence_paths": [
+        "scripts/courts/crash_chaos_native.sh",
+        "scripts/doctor/02_storage_wal.sh",
+        "crates/frozen-duckdb/tests/doctor_storage_tests.rs"
+      ],
+      "limit": "crash_chaos_native.sh expects an external fixture binary at /tmp/z2writer/target/release/z2writer."
+    },
+    {
+      "id": "SIG-08",
+      "name": "Release Provenance Chain, Pin Attestation & Publish Gate",
+      "category": "release-supply-chain",
+      "standing": "PARTIAL_ALIVE",
+      "mechanism": "scripts/publish_gate.sh gates release readiness on clean tree, aligned versions, build, fmt, clippy (-D warnings), tests, cargo publish --workspace --dry-run, and a 32 MiB WASM ceiling. scripts/verify_publish_receipt.py verifies ggen receipt verify (BLAKE3 chain + signature), full history replay, and contract shapes against generated/receipt_contract_matrix.json. attest_pin.sh checks staged duckdb.h/duckdb.hpp identity against upstream SOURCE_PIN.",
+      "refusal_signal": "publish_gate.sh records standing=REFUSED on any failing gate (and records UNSUPPORTED when no WASM artifact is present); verify_publish_receipt.py prints PROVENANCE-GATE RED and exits 1/2; attest_pin.sh exits 1 on hash/diff mismatch or 2 on offline skip.",
+      "observed_evidence": "docs/sjira/v2.0.4/RECEIPT.md records publish_gate.sh exit 0 at ee7bef1, v2.0.4 crates.io publish across all 3 crates, and verify_publish_receipt GREEN (1,499 records, valid=true, signed=true).",
+      "evidence_paths": [
+        "scripts/publish_gate.sh",
+        "scripts/publish_chain.sh",
+        "scripts/verify_publish_receipt.py",
+        "generated/receipt_contract_matrix.json",
+        "scripts/doctor/checks/attest_pin.sh",
+        "docs/sjira/v2.0.4/RECEIPT.md"
+      ],
+      "limit": "Downgraded from unbacked ALIVE: no observed green exact-head CI exists at 56fe4015 (ALIVE requires exact-head CI); docs/sjira/v2.0.4/RECEIPT.md:106 binds ee7bef1, not HEAD 56fe4015; cargo test --test query_receipt --no-run --locked --offline exited 101 (BLOCKED on missing local avec-arrow path at crates/frozen-duckdb/Cargo.toml:83); attest_pin.sh requires network access to raw.githubusercontent.com for upstream comparison; deny.toml ignores RUSTSEC-2026-0258 and RUSTSEC-2025-0134 from reqwest 0.11."
+    },
+    {
+      "id": "SIG-09",
+      "name": "Public-API Panic Refusal, Typed Host-Range VFS & Arrow C Data Interface Bridge",
+      "category": "ffi-boundary-safety",
+      "standing": "PARTIAL_ALIVE",
+      "mechanism": "panic_hunter.rs attacks public Rust/FFI boundaries (NUL bytes in SQL, config, appenders; 10 MB strings) expecting Ok or typed Err with no panics. host_vfs.rs exposes read_local_range and read_http_range (feature vtab) with closed-set HostRangeStatus errors. arrow_avec.rs exports Int32 columns via avec_arrow::c_abi::export with release-once ownership and typed AvecBridgeError refusals.",
+      "refusal_signal": "HostRangeStatus::InvalidInput/OutOfRange rejects missing files, negative offset, non-positive length, HTTP status != 200/206/416, and short reads; AvecBridgeError::UnsupportedType/Import refuses unsupported Arrow column types; panic_hunter fails on any boundary panic.",
+      "observed_evidence": "crates/frozen-duckdb/tests/panic_hunter.rs, crates/frozen-duckdb/tests/host_vfs_local.rs, and crates/frozen-duckdb/tests/arrow_avec.rs exercise these boundaries against real in-process DuckDB.",
+      "evidence_paths": [
+        "crates/frozen-duckdb/tests/panic_hunter.rs",
+        "crates/frozen-duckdb/src/duckdb/host_vfs.rs",
+        "crates/frozen-duckdb/tests/host_vfs_local.rs",
+        "crates/frozen-duckdb/src/duckdb/arrow_avec.rs",
+        "crates/frozen-duckdb/tests/arrow_avec.rs"
+      ],
+      "limit": "host_vfs requires optional feature vtab; arrow_avec supports Int32 via C Data Interface and Utf8 via Varlen<u32> buffers only; crates/frozen-duckdb/Cargo.toml points avec-arrow at an absolute local checkout path."
+    },
+    {
+      "id": "SIG-10",
+      "name": "WASM Archive Magic Gate, Profile Ceilings & ABI Receipt Court",
+      "category": "wasm-boundary-control",
+      "standing": "PARTIAL_ALIVE",
+      "mechanism": "archive_is_wasm32 checks for !<arch>\\n and \\0asm magic while rejecting Mach-O and ELF object magic. profile.rs defines Core (24 MiB), Threaded (32 MiB), and AllExtensions (42 MiB) hard ceilings and rejects unknown or unmodeled feature sets. wasi_posix.c returns ENOSYS for unsupported POSIX calls. abi_court.mjs runs negative mutations (digest corruption, stripped section, wrong pin) against stamped WASM modules.",
+      "refusal_signal": "ProfileError::UnknownFeature / UnmodeledCombination refuses coerced fallback to Core; abi_court.mjs requires ABI_MISMATCH exit 1 on all 3 shims; wasi_posix.c returns -1 with errno=ENOSYS for mlock/mmap/kill/getrlimit/etc.",
+      "observed_evidence": "crates/frozen-duckdb-builder/tests/profile_matrix.rs tests refusal logic; docs/sjira/v2.0.0/receipts/KDC-05-wasm-min.md records 24.54 MiB minimal slice passing Node V8 smoke.",
+      "evidence_paths": [
+        "crates/frozen-duckdb-builder/src/lib.rs",
+        "crates/frozen-duckdb-builder/src/profile.rs",
+        "crates/frozen-duckdb-builder/tests/profile_matrix.rs",
+        "crates/frozen-duckdb-sys/wasi_posix.c",
+        "scripts/wasm_size_audit.sh",
+        "scripts/wasm_abi_receipt/abi_court.mjs",
+        "docs/sjira/v2.0.0/receipts/KDC-05-wasm-min.md"
+      ],
+      "limit": "Full and threaded WASM builds measure 27.61-27.89 MiB and exceed the 25 MiB SLA; v2.0.0 wasip1 staging rebuild is deferred; wasi_posix.c stubs flock as a no-op returning 0 (no multi-writer contention detection); browser OPFS is out of scope."
+    }
+  ],
+  "known_limits": [
+    "No v2.0.0-tagged GitHub Release asset (libduckdb_{arm64,x86_64}.{dylib,so}) exists yet; cache misses fall back to compiling pinned DuckDB v2.0.0 locally (~30 min first build).",
+    "crates/frozen-duckdb/Cargo.toml references avec-arrow via an absolute local path (/Users/sac/.cargo/git/checkouts/avec-e65d6b6a749ee8f4/67c0ec1/crates/avec-arrow), and .cargo/config.toml sets RUSTC_WRAPPER = \"sccache\"; fresh clones must resolve both before building.",
+    "KD-01 export fence runs on macOS Mach-O only; Linux ELF has no Mach-O export trie and is a typed skip in fence_exports_for.",
+    "Linux release .so requires glibc >= 2.38 (KD-16, Ubuntu 24.04+ / Debian trixie); hosts missing readelf or patchelf skip DT_SONAME stamping and require LD_LIBRARY_PATH.",
+    "Windows has no .dll release asset and relies on local compile fallback.",
+    "wasm32-wasip1 rebuild for DuckDB v2.0.0 is deferred; wasi_posix.c stubs flock as a no-op returning 0 (does not detect multi-writer contention); full/threaded WASM builds (27.61-27.89 MiB) exceed the 25 MiB budget; browser OPFS is not in this release (KD-05, KD-11 L2 open).",
+    "KD-02 remains OPEN upstream: flock community extension returns HTTP 404 for pin d54cbbe3d; Excel and VSS are not in the host static extension set.",
+    "KD-08 remains OPEN: DuckDB does not expose allocator stats, so GATE-V-01 leak checks use an RSS-deceleration proxy (crates/frozen-duckdb/tests/gate_v01_latency.rs).",
+    "PreconditionGuard (crates/frozen-duckdb/src/duckdb/precondition.rs) uses check-then-execute full-table hashing without an atomic cross-connection lock and restricts table names to [A-Za-z0-9_].",
+    "Monotonic ingress gating (crates/frozen-duckdb/tests/monotonic_ingress.rs) is a row-local CHECK constraint; direct SQL inserts supplying a forged prev_ts bypass insert-time rejection and are detected only post-hoc by forensic_lag_sweep.",
+    "Detached BLAKE3 query receipts (crates/frozen-duckdb/tests/query_receipt.rs) live in test code calling external b3sum CLI and hash only the first output row vector.",
+    "deny.toml carries two documented non-blocking advisory ignores from reqwest 0.11 (RUSTSEC-2026-0258, RUSTSEC-2025-0134).",
+    "frozen-duckdb-sys declares links = \"duckdb\", so it cannot coexist in the same binary as libduckdb-sys or duckdb.",
+    "No observed green exact-head CI exists at HEAD 56fe4015 (ALIVE requires exact-head CI); docs/sjira/v2.0.4/RECEIPT.md:106 binds ee7bef1, and cargo test --test query_receipt --no-run --locked --offline exited 101 (BLOCKED on missing local avec-arrow path at crates/frozen-duckdb/Cargo.toml:83)."
+  ],
+  "outbound_brief": {
+    "one_liner": "Drop-in duckdb-rs replacement backed by pinned DuckDB v2.0.0 with reproducible local-cache admission checks, macOS C-ABI export fencing, fail-closed publish gates, and executable refusal courts.",
+    "target_personas": [
+      "Rust data-platform engineers tired of C++ DuckDB rebuilds on every clean compile",
+      "Security and release engineers auditing native FFI symbol exposure and crate provenance",
+      "Embedded analytics teams requiring bounded-memory OOM handling and WAL crash-recovery checks"
+    ],
+    "core_pain_addressed": [
+      "Unfenced native DuckDB dylibs exporting 27,682 C++-mangled symbols into host binaries (fenced down to 1,176 _duckdb_* C-ABI symbols on macOS v2.0.4 builds)",
+      "Silent serving of truncated, stale, or symlink-swapped cached native binaries (refused with typed POISON_STATE_REFUSED exit 1)",
+      "Unverified release artifacts and mutable query audit logs (checked via BLAKE3 receipt chain verification and tamper courts)"
+    ],
+    "verifiable_proofs": [
+      "Inspect KD-01 export fence allowlist and relink census in crates/frozen-duckdb-builder/export_fence/README.md and docs/sjira/v2.0.4/RECEIPT.md",
+      "Run child-process cache poisoning court in crates/frozen-duckdb-builder/tests/poison_state_exit.rs",
+      "Run two-phase precondition drift court in crates/frozen-duckdb/tests/precondition_guard.rs",
+      "Inspect fail-closed publish gate and receipt verifier in scripts/publish_gate.sh and scripts/verify_publish_receipt.py"
+    ],
+    "explicit_non_claims": [
+      "Does not claim prebuilt GitHub Release binaries are currently hosted for v2.0.0 (first builds compile locally from the pinned upstream tag)",
+      "Does not claim ELF symbol fencing on Linux (KD-01 fence is macOS Mach-O only)",
+      "Does not claim remote cryptographic signing over local user-writable cache directories",
+      "Does not claim WASM threaded/full profiles fit under 25 MiB or that browser OPFS is supported in v2.0.4",
+      "Does not replace application-level concurrency locking, host sandboxing, or independent security review"
+    ],
+    "cta": "Clone with submodules (after resolving the local avec-arrow path and sccache env if building from source), or inspect crate v2.0.4 and run the specific refusal courts matching your threat model."
+  }
+}
