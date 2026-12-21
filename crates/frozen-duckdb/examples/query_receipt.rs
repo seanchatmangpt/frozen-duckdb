@@ -17,6 +17,45 @@ use std::io::Write;
 use std::path::Path;
 use std::process::Command;
 
+const MAX_MANIFEST_BYTES: u64 = 16 * 1024 * 1024;
+
+fn is_b3_hex(s: &str) -> bool {
+    s.len() == 64 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn validate_receipt_name(name: &str) -> Result<()> {
+    if name.is_empty()
+        || name.starts_with('-')
+        || name == "."
+        || name == ".."
+        || name.contains('/')
+        || name.contains('\\')
+        || name.contains('\0')
+    {
+        return Err(anyhow!("TAMPER — invalid receipt filename {name:?}"));
+    }
+    let mut comps = Path::new(name).components();
+    match (comps.next(), comps.next()) {
+        (Some(std::path::Component::Normal(_)), None) => Ok(()),
+        _ => Err(anyhow!("TAMPER — invalid receipt path {name:?}")),
+    }
+}
+
+fn ensure_regular_non_symlink(p: &Path, label: &str) -> Result<std::fs::Metadata> {
+    let meta = std::fs::symlink_metadata(p)
+        .with_context(|| format!("TAMPER — {label} {} missing or unreadable", p.display()))?;
+    if meta.file_type().is_symlink() {
+        return Err(anyhow!("TAMPER — {label} {} is a symlink", p.display()));
+    }
+    if !meta.file_type().is_file() {
+        return Err(anyhow!(
+            "TAMPER — {label} {} is not a regular file",
+            p.display()
+        ));
+    }
+    Ok(meta)
+}
+
 fn b3_bytes(data: &[u8]) -> Result<String> {
     let mut child = Command::new("b3sum")
         .stdin(std::process::Stdio::piped())
@@ -29,16 +68,28 @@ fn b3_bytes(data: &[u8]) -> Result<String> {
         return Err(anyhow!("b3sum exited nonzero"));
     }
     let line = String::from_utf8(out.stdout)?.trim().to_string();
-    Ok(line.split_whitespace().next().unwrap_or("").to_string())
+    let digest = line.split_whitespace().next().unwrap_or("").to_string();
+    if !is_b3_hex(&digest) {
+        return Err(anyhow!("b3sum emitted malformed digest: {line:?}"));
+    }
+    Ok(digest)
 }
 
 fn b3_file(p: &Path) -> Result<String> {
-    let out = Command::new("b3sum").arg(p).output()?;
+    ensure_regular_non_symlink(p, "receipt")?;
+    let out = Command::new("b3sum").arg("--").arg(p).output()?;
     if !out.status.success() {
         return Err(anyhow!("b3sum {} failed", p.display()));
     }
     let line = String::from_utf8(out.stdout)?.trim().to_string();
-    Ok(line.split_whitespace().next().unwrap_or("").to_string())
+    let digest = line.split_whitespace().next().unwrap_or("").to_string();
+    if !is_b3_hex(&digest) {
+        return Err(anyhow!(
+            "b3sum emitted malformed digest for {}: {line:?}",
+            p.display()
+        ));
+    }
+    Ok(digest)
 }
 
 fn frame(parts: &[&[u8]]) -> Vec<u8> {
@@ -50,8 +101,8 @@ fn frame(parts: &[&[u8]]) -> Vec<u8> {
     v
 }
 
-fn value_ref_to_string(v: ValueRef<'_>) -> String {
-    match v {
+fn value_ref_to_string(v: ValueRef<'_>) -> Result<String> {
+    Ok(match v {
         ValueRef::Null => "NULL".into(),
         ValueRef::Boolean(b) => format!("{b}"),
         ValueRef::TinyInt(x) => format!("{x}"),
@@ -67,12 +118,12 @@ fn value_ref_to_string(v: ValueRef<'_>) -> String {
         ValueRef::Double(x) => format!("{x:?}"),
         ValueRef::Decimal(d) => format!("{d:?}"),
         ValueRef::Text(t) => String::from_utf8_lossy(t).into_owned(),
-        ValueRef::Blob(b) => format!("blob:{}", b3_bytes(b).unwrap_or_else(|_| "?".into())),
+        ValueRef::Blob(b) => format!("blob:{}", b3_bytes(b)?),
         ValueRef::Timestamp(_, us) => format!("ts:{us}"),
         ValueRef::Date32(d) => format!("date:{d}"),
         ValueRef::Time64(_, v) => format!("time:{v}"),
         other => format!("complex:{other:?}"),
-    }
+    })
 }
 
 struct Receipt {
@@ -120,8 +171,11 @@ fn execute_and_mint(
             // prepared statement.
             let ncols = row.as_ref().column_count();
             let cells: Vec<String> = (0..ncols)
-                .map(|i| Ok(value_ref_to_string(row.get_ref(i)?)))
-                .collect::<frozen_duckdb::Result<Vec<_>>>()?;
+                .map(|i| {
+                    let v = row.get_ref(i)?;
+                    value_ref_to_string(v)
+                })
+                .collect::<Result<Vec<_>>>()?;
             first_vector = format!("[{}]", cells.join("\u{1f}"));
         }
         row_count += 1;
@@ -151,11 +205,23 @@ fn execute_and_mint(
 
 fn mint_manifest(dir: &Path) -> Result<std::path::PathBuf> {
     let manifest = dir.join("MANIFEST.b3");
-    let mut names: Vec<String> = std::fs::read_dir(dir)?
-        .filter_map(|e| e.ok())
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|n| n.starts_with("qr") && n.ends_with(".json"))
-        .collect();
+    let mut names: Vec<String> = Vec::new();
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let fname = entry.file_name();
+        let name = fname
+            .to_str()
+            .ok_or_else(|| anyhow!("mint: non-UTF-8 entry in {}", dir.display()))?;
+        if name.starts_with("qr") && name.ends_with(".json") {
+            let ft = entry.file_type()?;
+            if ft.is_symlink() || !ft.is_file() {
+                return Err(anyhow!(
+                    "mint: receipt {name:?} is not a regular non-symlink file"
+                ));
+            }
+            names.push(name.to_string());
+        }
+    }
     names.sort();
     if names.is_empty() {
         return Err(anyhow!("mint: refusing empty manifest"));
@@ -169,8 +235,17 @@ fn mint_manifest(dir: &Path) -> Result<std::path::PathBuf> {
 }
 
 fn verify_manifest(dir: &Path, manifest: &Path) -> Result<()> {
+    let mmeta = ensure_regular_non_symlink(manifest, "manifest")?;
+    if mmeta.len() > MAX_MANIFEST_BYTES {
+        return Err(anyhow!(
+            "TAMPER — manifest {} exceeds {MAX_MANIFEST_BYTES} bytes ({})",
+            manifest.display(),
+            mmeta.len()
+        ));
+    }
     let txt = std::fs::read_to_string(manifest)?;
     let mut entries: Vec<(String, String)> = Vec::new();
+    let mut seen: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     for line in txt.lines() {
         let t = line.trim();
         if t.is_empty() {
@@ -178,36 +253,41 @@ fn verify_manifest(dir: &Path, manifest: &Path) -> Result<()> {
         }
         let mut it = t.splitn(2, char::is_whitespace);
         let digest = it.next().unwrap_or("").to_string();
-        let name = it
-            .next()
-            .unwrap_or("")
-            .trim()
-            .trim_start_matches('*')
-            .to_string();
-        if digest.len() != 64 || name.is_empty() {
+        let raw_name = it.next().unwrap_or("").trim();
+        let name = raw_name.strip_prefix('*').unwrap_or(raw_name).to_string();
+        if !is_b3_hex(&digest) || name.is_empty() {
             return Err(anyhow!("malformed manifest line {t:?}"));
+        }
+        validate_receipt_name(&name)?;
+        if !seen.insert(name.clone()) {
+            return Err(anyhow!("TAMPER — duplicate manifest entry {name:?}"));
         }
         entries.push((digest, name));
     }
     if entries.is_empty() {
         return Err(anyhow!("manifest has no entries"));
     }
-    let manifested: std::collections::BTreeSet<String> =
-        entries.iter().map(|(_, n)| n.clone()).collect();
+    let manifested = seen;
     for (digest, name) in &entries {
         let actual = b3_file(&dir.join(name))
-            .map_err(|_| anyhow!("TAMPER — receipt {name} missing or unreadable"))?;
+            .map_err(|e| anyhow!("TAMPER — receipt {name} missing, invalid, or unreadable: {e}"))?;
         if &actual != digest {
             return Err(anyhow!(
                 "TAMPER — receipt {name} b3 mismatch (manifest {digest} vs actual {actual})"
             ));
         }
     }
-    let extra: Vec<String> = std::fs::read_dir(dir)?
-        .filter_map(|e| e.ok())
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|n| n.starts_with("qr") && n.ends_with(".json") && !manifested.contains(n))
-        .collect();
+    let mut extra: Vec<String> = Vec::new();
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let fname = entry.file_name();
+        let name = fname
+            .to_str()
+            .ok_or_else(|| anyhow!("TAMPER — non-UTF-8 entry in {}", dir.display()))?;
+        if name.starts_with("qr") && name.ends_with(".json") && !manifested.contains(name) {
+            extra.push(name.to_string());
+        }
+    }
     if !extra.is_empty() {
         return Err(anyhow!(
             "TAMPER — unmanifested receipt(s): {}",

@@ -42,7 +42,7 @@ def fail(code: int, msg: str) -> int:
 def run_ggen(args: list[str]) -> tuple[int, str]:
     proc = subprocess.run(
         ["ggen", *args, "--format", "json"],
-        capture_output=True, text=True,
+        capture_output=True, text=True, encoding="utf-8",
     )
     # ggen logs tracing lines to stdout; the verdict is the last JSON object.
     line = ""
@@ -55,15 +55,21 @@ def run_ggen(args: list[str]) -> tuple[int, str]:
 def main() -> int:
     if shutil.which("ggen") is None:
         return fail(2, "ggen CLI not found on PATH")
+    if MATRIX.is_symlink() or MATRIX.parent.is_symlink():
+        return fail(2, f"{MATRIX} must not be or traverse a symlink")
     if not MATRIX.is_file():
         return fail(2, f"{MATRIX} missing — run `ggen sync run` first (rendered consequence)")
 
     try:
-        matrix = json.loads(MATRIX.read_text())
-    except json.JSONDecodeError as exc:
-        return fail(2, f"{MATRIX} is not valid JSON: {exc}")
+        matrix = json.loads(MATRIX.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        return fail(2, f"{MATRIX} unreadable or not valid JSON: {exc}")
 
-    rows = [f for f in matrix.get("fields", []) if f.get("contract") == CONTRACT]
+    fields = matrix.get("fields") if isinstance(matrix, dict) else None
+    if not isinstance(fields, list) or not all(isinstance(f, dict) for f in fields):
+        return fail(2, f"{MATRIX} malformed: expected object with `fields` list of objects")
+
+    rows = [f for f in fields if f.get("contract") == CONTRACT]
     if not rows:
         return fail(2, f"no {CONTRACT} rows in {MATRIX} — ontology facts missing from render")
 
@@ -75,6 +81,8 @@ def main() -> int:
         verdict = json.loads(line)
     except json.JSONDecodeError as exc:
         return fail(1, f"`ggen receipt verify` output not JSON: {exc}")
+    if not isinstance(verdict, dict):
+        return fail(1, "`ggen receipt verify` verdict is not a JSON object")
 
     problems: list[str] = []
     if verdict.get("valid") is not True:
@@ -84,29 +92,56 @@ def main() -> int:
 
     # Gate 2: field shapes per the RENDERED contract census.
     for row in rows:
-        path, name = row["path"], row["path"]
+        path = row.get("path")
+        if not isinstance(path, str) or not path:
+            problems.append(f"contract row has invalid `path`: {path!r}")
+            continue
+        name = path
+        mandatory = row.get("mandatory")
+        if not isinstance(mandatory, bool):
+            problems.append(f"`{name}` declares non-boolean mandatory flag {mandatory!r}")
+            continue
         if path not in verdict:
-            if row.get("mandatory"):
+            if mandatory:
                 problems.append(f"missing mandatory field `{name}`")
             continue
         value = verdict[path]
         jtype = row.get("json_type")
-        if jtype == "integer" and not isinstance(value, int):
-            problems.append(f"`{name}` expected integer, got {type(value).__name__}")
-        elif jtype == "boolean" and not isinstance(value, bool):
-            problems.append(f"`{name}` expected boolean, got {type(value).__name__}")
-        elif jtype == "string" and not isinstance(value, str):
-            problems.append(f"`{name}` expected string, got {type(value).__name__}")
+        if jtype == "integer":
+            if not isinstance(value, int) or isinstance(value, bool):
+                problems.append(f"`{name}` expected integer, got {type(value).__name__}")
+        elif jtype == "boolean":
+            if not isinstance(value, bool):
+                problems.append(f"`{name}` expected boolean, got {type(value).__name__}")
+        elif jtype == "string":
+            if not isinstance(value, str):
+                problems.append(f"`{name}` expected string, got {type(value).__name__}")
+        elif jtype == "array":
+            if not isinstance(value, list):
+                problems.append(f"`{name}` expected array, got {type(value).__name__}")
+        elif jtype == "object":
+            if not isinstance(value, dict):
+                problems.append(f"`{name}` expected object, got {type(value).__name__}")
+        else:
+            problems.append(f"`{name}` declares unsupported json_type {jtype!r}")
         pattern = row.get("pattern", "")
-        if pattern and isinstance(value, str) and re.fullmatch(pattern, value) is None:
-            problems.append(f"`{name}`={value!r} fails value form {row.get('value_form')!r} ({pattern})")
+        if not isinstance(pattern, str):
+            problems.append(f"`{name}` declares non-string pattern {pattern!r}")
+        elif pattern and isinstance(value, str):
+            try:
+                if re.fullmatch(pattern, value) is None:
+                    problems.append(f"`{name}`={value!r} fails value form {row.get('value_form')!r} ({pattern})")
+            except re.error as exc:
+                problems.append(f"`{name}` declares invalid pattern {pattern!r}: {exc}")
 
     # Gate 3: the whole receipt log replays.
     hcode, hline = run_ggen(["receipt", "history"])
     history: dict = {}
     if hcode == 0 and hline:
         try:
-            history = json.loads(hline)
+            parsed = json.loads(hline)
+            if isinstance(parsed, dict):
+                history = parsed
         except json.JSONDecodeError:
             pass
     if hcode != 0 or history.get("valid") is not True:
