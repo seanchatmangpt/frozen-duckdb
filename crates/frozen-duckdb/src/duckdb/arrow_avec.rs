@@ -14,9 +14,11 @@ use super::arrow::{
     record_batch::RecordBatch,
 };
 use avec_arrow::bitmap::bitmap_bytes;
-use avec_arrow::c_abi::{export, ArrowArray, ArrowSchema};
+use avec_arrow::c_abi::{ArrowArray, ArrowSchema, AVEC_FLAG_NULLABLE};
 use avec_arrow::foreign::{is_valid, primitive_view};
-use avec_arrow::{PrimitiveBuilder, Varlen, VarlenBuilder};
+use avec_arrow::{Varlen, VarlenBuilder};
+use std::ffi::c_void;
+use std::sync::atomic::{AtomicPtr, Ordering};
 
 /// Why a column cannot cross into avec-arrow.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,19 +48,94 @@ pub struct AvecInt32 {
     len: usize,
 }
 
+/// Owned zero-copy backing store for an exported arrow-rs `Int32Array`.
+#[allow(dead_code)]
+struct OwnedArrowInt32 {
+    array: Int32Array,
+    buffers: Box<[*const c_void]>,
+}
+
+unsafe fn release_arrow_int32(array: *mut ArrowArray) {
+    let slot: &AtomicPtr<c_void> =
+        unsafe { &*(std::ptr::addr_of_mut!((*array).release) as *mut AtomicPtr<c_void>) };
+    if slot.swap(std::ptr::null_mut(), Ordering::AcqRel).is_null() {
+        return;
+    }
+    let private = unsafe { (*array).private_data };
+    if !private.is_null() {
+        unsafe { drop(Box::from_raw(private as *mut OwnedArrowInt32)) };
+    }
+}
+
+unsafe fn release_arrow_schema(schema: *mut ArrowSchema) {
+    let slot: &AtomicPtr<c_void> =
+        unsafe { &*(std::ptr::addr_of_mut!((*schema).release) as *mut AtomicPtr<c_void>) };
+    if slot.swap(std::ptr::null_mut(), Ordering::AcqRel).is_null() {
+        return;
+    }
+    unsafe { drop(Box::from_raw(schema)) };
+}
+
 impl AvecInt32 {
-    /// Export an arrow-rs `Int32Array` via `avec_arrow::c_abi::export`.
+    /// Export an arrow-rs `Int32Array` zero-copy into the Arrow C Data Interface.
     pub fn export_from(col: &Int32Array) -> Self {
-        let mut b = PrimitiveBuilder::<i32>::new();
-        for i in 0..col.len() {
-            b.push(if col.is_null(i) { None } else { Some(col.value(i)) });
+        let len = col.len();
+        let owned_arr = col.clone();
+        let validity_ptr = owned_arr
+            .nulls()
+            .map_or(std::ptr::null(), |n| n.buffer().as_ptr() as *const c_void);
+        let values_ptr = owned_arr.values().inner().as_ptr() as *const c_void;
+        let null_count = owned_arr.null_count() as i64;
+        let offset = owned_arr.offset() as i64;
+        let mut buffers: Box<[*const c_void]> =
+            vec![validity_ptr, values_ptr].into_boxed_slice();
+        let buffers_ptr = buffers.as_mut_ptr();
+        let private = Box::into_raw(Box::new(OwnedArrowInt32 {
+            array: owned_arr,
+            buffers,
+        }));
+
+        let array = ArrowArray {
+            length: len as i64,
+            null_count,
+            offset,
+            n_buffers: 2,
+            n_children: 0,
+            buffers: buffers_ptr,
+            children: std::ptr::null_mut(),
+            dictionary: std::ptr::null_mut(),
+            release: Some(release_arrow_int32),
+            private_data: private as *mut c_void,
+        };
+
+        let schema_box = Box::new(ArrowSchema {
+            format: c"i".as_ptr(),
+            name: std::ptr::null(),
+            metadata: std::ptr::null(),
+            flags: AVEC_FLAG_NULLABLE,
+            n_children: 0,
+            children: std::ptr::null_mut(),
+            dictionary: std::ptr::null_mut(),
+            release: Some(release_arrow_schema),
+            private_data: std::ptr::null_mut(),
+        });
+        let schema_ptr = Box::into_raw(schema_box);
+        unsafe {
+            (*schema_ptr).private_data = schema_ptr as *mut c_void;
         }
-        let (array, schema) = export(b.finish(), c"i".as_ptr());
-        Self {
-            array,
-            schema,
-            len: col.len(),
-        }
+        let schema = ArrowSchema {
+            format: c"i".as_ptr(),
+            name: std::ptr::null(),
+            metadata: std::ptr::null(),
+            flags: AVEC_FLAG_NULLABLE,
+            n_children: 0,
+            children: std::ptr::null_mut(),
+            dictionary: std::ptr::null_mut(),
+            release: Some(release_arrow_schema),
+            private_data: schema_ptr as *mut c_void,
+        };
+
+        Self { array, schema, len }
     }
 
     /// Exported row count (`ArrowArray.length`).
