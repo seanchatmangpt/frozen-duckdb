@@ -84,7 +84,7 @@
         "crates/frozen-duckdb-builder/tests/poison_state_exit.rs",
         "docs/sjira/v2.0.0/receipts/ADV9-rpath.md"
       ],
-      "limit": "Downgraded from unbacked ALIVE: no observed green exact-head CI exists at 56fe4015 (ALIVE requires exact-head CI); docs/sjira/v2.0.4/RECEIPT.md:106 binds ee7bef1; workspace compile/test is BLOCKED (cargo test --test query_receipt --no-run --locked --offline exited 101 on missing local avec-arrow path at crates/frozen-duckdb/Cargo.toml:83). Does not cryptographically verify local user-writable cache contents against a remote signature; on Linux without readelf or patchelf, DT_SONAME stamping is skipped with a warning and LD_LIBRARY_PATH is required."
+      "limit": "Downgraded from unbacked ALIVE: no observed green exact-head CI exists at 56fe4015 (ALIVE requires exact-head CI); docs/sjira/v2.0.4/RECEIPT.md:106 binds ee7bef1; crates/frozen-duckdb/Cargo.toml:83 resolves avec-arrow via local path dep /Users/sac/avec/crates/avec-arrow (at 34302794). Does not cryptographically verify local user-writable cache contents against a remote signature; on Linux without readelf or patchelf, DT_SONAME stamping is skipped with a warning and LD_LIBRARY_PATH is required."
     },
     {
       "id": "SIG-03",

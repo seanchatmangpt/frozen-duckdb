@@ -12,7 +12,7 @@ This document catalogs code-grounded enforcement mechanisms, negative-mutation c
 
 `frozen-duckdb` is a drop-in replacement for `duckdb` (`duckdb-rs`) that links a pinned, cached DuckDB `v2.0.0` engine through `frozen-duckdb-builder` and `frozen-duckdb-sys` (`links = "duckdb"`). Beyond build-time caching, the repository implements explicit fail-closed boundaries around native symbol exports, cache integrity, table mutation preconditions, memory ceilings, WAL crash recovery, query receipts, and release provenance.
 
-Repository standing is `BUILD_BROKEN` rather than `PARTIAL_ALIVE` or `ALIVE` because `cargo test --test query_receipt --no-run --locked --offline` exits `101` on the missing local `avec-arrow` path at `crates/frozen-duckdb/Cargo.toml:83` (no `67c0ec1` checkout exists in `/Users/sac/.cargo/git/checkouts/avec-e65d6b6a749ee8f4/`, and commit `67c0ec1` is absent from `/Users/sac/.cargo/git/db/avec-e65d6b6a749ee8f4` and `/Users/sac/avec`). Additional limits:
+`crates/frozen-duckdb/Cargo.toml:83` resolves `avec-arrow` via the local path dependency `/Users/sac/avec/crates/avec-arrow` (at `34302794`). Earlier notes recorded `BUILD_BROKEN` against a missing `67c0ec1` checkout under `/Users/sac/.cargo/git/checkouts/avec-e65d6b6a749ee8f4/`; that checkout path has been superseded by the local path dep. Additional limits:
 
 - No `v2.0.0`-tagged GitHub Release asset (`libduckdb_{arm64,x86_64}.{dylib,so}`) exists yet; cache misses fall back to compiling pinned DuckDB `v2.0.0` locally.
 - `crates/frozen-duckdb/Cargo.toml` references `avec-arrow` via an absolute local path (`/Users/sac/.cargo/git/checkouts/...`), and `.cargo/config.toml` sets `RUSTC_WRAPPER = "sccache"`.

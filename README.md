@@ -102,10 +102,10 @@ re-sign; ELF `DT_SONAME` via `patchelf`), so consumers load it without `DYLD_LIB
   Excel and VSS are not in that set. The wasip1 archive is core-only.
 - Registered differences from upstream `duckdb-rs` are listed in [KNOWN_DIVERGENCES.md](KNOWN_DIVERGENCES.md);
   the file requires every row to carry an evidence path and a close condition.
-- `crates/frozen-duckdb/Cargo.toml` depends on `avec-arrow` through an absolute local path under
-  `/Users/sac/.cargo/git/checkouts/` (comment: "local path (air-gapped)"), and
-  `.cargo/config.toml` sets `RUSTC_WRAPPER = "sccache"` in its `[env]` table. A build from a fresh
-  clone of this tree needs both resolved before `cargo build --workspace` succeeds.
+- `crates/frozen-duckdb/Cargo.toml` depends on `avec-arrow` through the local path dependency
+  `/Users/sac/avec/crates/avec-arrow` (at `34302794`), and `.cargo/config.toml` sets
+  `RUSTC_WRAPPER = "sccache"` in its `[env]` table. A build from a fresh clone of this tree needs
+  both resolved before `cargo build --workspace` succeeds.
 
 ## Migrating from `duckdb`
 
